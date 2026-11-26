@@ -21,24 +21,64 @@ jobs:
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-      
+
       - name: Sync with upstream
         run: |
-          # Thêm repo gốc
+          set -e
           git remote add upstream https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git
           git fetch upstream
           git checkout main
-          
-          # 2. Gộp code nhưng KHÔNG commit ngay (thêm || true để không văng lỗi nếu có xung đột nhỏ)
+
+          # Gộp code không commit ngay; cho phép lỗi xung đột để xử lý tiếp
           git merge upstream/main --no-commit --allow-unrelated-histories || true
-          
-          # 3. MAGIC HAPPENS HERE: Khôi phục toàn bộ thư mục workflows về nguyên bản của bạn.
-          # Lệnh này sẽ xóa bỏ mọi file workflow từ repo gốc bị dính vào và giữ nguyên file của bạn.
-          git restore --source=HEAD --staged --worktree .github/workflows/
-          
-          # 4. Lưu lại và đẩy lên nếu có thay đổi
-          if git commit -m "Auto sync từ upstream (đã giữ lại local workflows)"; then
+
+          # Xử lý mọi xung đột bên trong .github/workflows/ (kể cả modify/delete)
+          # Nếu file tồn tại ở HEAD thì lấy bản HEAD, nếu không tồn tại ở HEAD thì xóa khỏi index & worktree
+          for path in $(git diff --name-only --diff-filter=U -- .github/workflows/); do
+            if git cat-file -e "HEAD:$path" 2>/dev/null; then
+              git checkout --ours -- "$path"
+            else
+              git rm -f --ignore-unmatch "$path" || true
+            fi
+          done
+
+          # Đưa toàn bộ .github/workflows/ về đúng trạng thái của HEAD
+          git rm -rf --cached .github/workflows/ || true
+          git checkout HEAD -- .github/workflows/ 2>/dev/null || true
+          git reset HEAD -- .github/workflows/ || true
+
+          # Kiểm tra xem còn xung đột (unmerged) ở bất kỳ file nào khác không
+          if git diff --name-only --diff-filter=U | grep -q .; then
+            echo "Có xung đột ở các file ngoài .github/workflows/:"
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+
+          # Commit và push nếu có thay đổi
+          if ! git diff --cached --quiet; then
+            git commit -m "Auto sync từ upstream (đã giữ lại local workflows)"
             git push origin main
           else
             echo "No changes to sync, skip push"
           fi
+          
+      # - name: Sync with upstream
+      #   run: |
+      #     # Thêm repo gốc
+      #     git remote add upstream https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git
+      #     git fetch upstream
+      #     git checkout main
+          
+      #     # 2. Gộp code nhưng KHÔNG commit ngay (thêm || true để không văng lỗi nếu có xung đột nhỏ)
+      #     git merge upstream/main --no-commit --allow-unrelated-histories || true
+          
+      #     # 3. MAGIC HAPPENS HERE: Khôi phục toàn bộ thư mục workflows về nguyên bản của bạn.
+      #     # Lệnh này sẽ xóa bỏ mọi file workflow từ repo gốc bị dính vào và giữ nguyên file của bạn.
+      #     git restore --source=HEAD --staged --worktree .github/workflows/
+          
+      #     # 4. Lưu lại và đẩy lên nếu có thay đổi
+      #     if git commit -m "Auto sync từ upstream (đã giữ lại local workflows)"; then
+      #       git push origin main
+      #     else
+      #       echo "No changes to sync, skip push"
+      #     fi
